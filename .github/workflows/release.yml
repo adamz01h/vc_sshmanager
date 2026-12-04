@@ -6,7 +6,7 @@ on:
       release_tag:
         description: Existing release tag to build and publish
         required: true
-        default: v0.1.1
+        default: v0.1.2
   push:
     tags:
       - 'v*'
@@ -42,7 +42,7 @@ jobs:
       - name: Create installer checksum
         shell: pwsh
         run: |
-          $installer = Get-Item 'dist/installer/SSHManager-Setup-0.1.1-windows-x64.exe'
+          $installer = Get-Item 'dist/installer/SSHManager-Setup-0.1.2-windows-x64.exe'
           $checksum = Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256
           "$($checksum.Hash.ToLower())  $($installer.Name)" | Set-Content 'dist/installer/SHA256SUMS.txt' -Encoding ascii
       - name: Publish release with installer
@@ -51,5 +51,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          gh release create $env:RELEASE_TAG 'dist/installer/SSHManager-Setup-0.1.1-windows-x64.exe' 'dist/installer/SHA256SUMS.txt' --verify-tag --title "SSH Manager $env:RELEASE_TAG" --notes-file 'packaging/release-notes.md'
+          gh release create $env:RELEASE_TAG 'dist/installer/SSHManager-Setup-0.1.2-windows-x64.exe' 'dist/installer/SHA256SUMS.txt' --verify-tag --title "SSH Manager $env:RELEASE_TAG" --notes-file 'packaging/release-notes.md'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

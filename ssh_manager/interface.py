@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 from ssh_manager.launcher import launch_connection
 from ssh_manager.models import Connection
 from ssh_manager.storage import ConnectionStore
+from ssh_manager.ssh_config import export_config, read_config
 
 
 STYLE = """
@@ -291,6 +292,15 @@ class MainWindow(QMainWindow):
         self.add_button.clicked.connect(self.add_connection)
         header_layout.addWidget(self.add_button)
         content_layout.addLayout(header_layout)
+        transfer_layout = QHBoxLayout()
+        self.import_button = QPushButton("Import SSH config")
+        self.import_button.clicked.connect(self.import_ssh_config)
+        export_button = QPushButton("Export SSH config")
+        export_button.clicked.connect(self.export_ssh_config)
+        transfer_layout.addWidget(self.import_button)
+        transfer_layout.addWidget(export_button)
+        transfer_layout.addStretch()
+        content_layout.addLayout(transfer_layout)
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText("Search names, addresses, usernames, or groups…")
         self.search_input.setClearButtonEnabled(True)
@@ -329,11 +339,70 @@ class MainWindow(QMainWindow):
             self.storage_available = False
             self.connection_list.setDragDropMode(QAbstractItemView.DragDropMode.NoDragDrop)
             self.add_button.setEnabled(False)
+            self.import_button.setEnabled(False)
             self.new_group_button.setEnabled(False)
             self.group_list.setAcceptDrops(False)
             self.group_list.setDragEnabled(False)
             QMessageBox.critical(self, "Configuration could not be loaded", f"{error}\n\nEditing is disabled to protect your data. Repair the file and restart.")
         self.refresh_groups()
+
+    def import_ssh_config(self) -> None:
+        if not self.storage_available:
+            return
+        filename, selected_filter = QFileDialog.getOpenFileName(
+            self, "Import OpenSSH configuration", str(Path.home() / ".ssh" / "config")
+        )
+        if not filename:
+            return
+        try:
+            result = read_config(Path(filename))
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Could not import SSH config", str(error))
+            return
+        existing_names = set()
+        for connection in self.connections:
+            existing_names.add(connection.name.casefold())
+        imported_connections = []
+        for connection in result.connections:
+            if connection.name.casefold() in existing_names:
+                result.warnings.append(f"Skipped {connection.name}: a connection with that name already exists.")
+            else:
+                imported_connections.append(connection)
+                existing_names.add(connection.name.casefold())
+        summary = f"Import {len(imported_connections)} connections into Default? Existing connections will be kept."
+        preview = QMessageBox(self)
+        preview.setWindowTitle("Import SSH config")
+        preview.setText(summary)
+        preview.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
+        preview.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        if result.warnings:
+            preview.setInformativeText("Some entries need attention. Expand details to review skipped entries and warnings.")
+            preview.setDetailedText("\n".join(result.warnings))
+        if preview.exec() != QMessageBox.StandardButton.Ok or not imported_connections:
+            return
+        self.persist_connections([*self.connections, *imported_connections])
+
+    def export_ssh_config(self) -> None:
+        try:
+            contents = export_config(self.connections)
+        except ValueError as error:
+            QMessageBox.warning(self, "Could not export SSH config", str(error))
+            return
+        filename, selected_filter = QFileDialog.getSaveFileName(
+            self, "Export all connections as OpenSSH configuration", str(Path.home() / "ssh-manager-config")
+        )
+        if not filename:
+            return
+        destination = Path(filename)
+        if destination.resolve() == (Path.home() / ".ssh" / "config").resolve():
+            QMessageBox.warning(self, "Choose a separate file", "Export to a separate file, then review and merge it into your SSH config manually.")
+            return
+        try:
+            destination.write_text(contents, encoding="utf-8")
+        except OSError as error:
+            QMessageBox.warning(self, "Could not export SSH config", str(error))
+            return
+        QMessageBox.information(self, "Export complete", f"Exported {len(self.connections)} connections.")
 
     def selected_connection(self) -> Connection | None:
         item = self.connection_list.currentItem()

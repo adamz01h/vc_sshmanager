@@ -57,6 +57,10 @@ Drag connections up or down to change their saved order. In a filtered view, onl
 
 ## Authentication and local data
 
+Use **Import SSH config** to load explicit hosts from `~/.ssh/config` or another OpenSSH configuration file. Review the import summary before saving. Existing connection names are skipped; imported hosts go into Default. Basic HostName, User, Port, and IdentityFile fields and matching Host defaults are supported. Hosts using other options are skipped with a report; Include and Match require a simplified file. Missing key files are reported for correction in the editor.
+
+Use **Export SSH config** to export all connections to a separate file for review and manual merging. Export generates unique SSH-safe aliases from connection names. Groups and advanced SSH settings are not exported, and the app will not directly overwrite `~/.ssh/config`.
+
 SSH Manager stores connection details and references to key files. Passwords and key passphrases are entered in the terminal; the app does not save them. Private key contents stay in their original files.
 
 Connection metadata is saved as JSON in your operating system's user configuration directory. This file is not encrypted, so treat saved addresses and usernames as private. Writes are atomic, and editing is disabled if the configuration cannot be read to protect existing data.
