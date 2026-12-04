@@ -49,6 +49,8 @@ SSH opens in an external terminal, where you confirm the server fingerprint and 
 
 Select **New group** to create a group. Right-click a group to rename or delete it. The sidebar scrolls when the group list grows.
 
+Drag sidebar groups up or down to arrange them. Their order is saved across restarts; **All connections** stays at the top.
+
 Drag a connection onto a group to move it, or change its group through **Edit**. Deleting a group keeps its connections and moves them to **Default**. The Default group is always available and cannot be renamed or deleted.
 
 Drag connections up or down to change their saved order. In a filtered view, only visible connections change positions; hidden connections stay in place.

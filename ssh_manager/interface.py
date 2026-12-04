@@ -69,23 +69,35 @@ class ConnectionList(QListWidget):
 
 class GroupList(QListWidget):
     connection_dropped = Signal(str, str)
+    order_changed = Signal()
 
     def __init__(self) -> None:
         super().__init__()
         self.setAcceptDrops(True)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
+        self.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.setDropIndicatorShown(True)
         self.setAutoScroll(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.setMinimumHeight(80)
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
-        if isinstance(event.source(), ConnectionList):
+        if event.source() is self:
+            super().dragEnterEvent(event)
+        elif isinstance(event.source(), ConnectionList):
             event.acceptProposedAction()
         else:
             event.ignore()
 
     def dragMoveEvent(self, event: QDragMoveEvent) -> None:
         item = self.itemAt(event.position().toPoint())
+        if event.source() is self:
+            if item is not None and item.data(Qt.ItemDataRole.UserRole)[0] == "all":
+                event.ignore()
+                return
+            super().dragMoveEvent(event)
+            return
         if isinstance(event.source(), ConnectionList) and item is not None:
             filter_kind, group = item.data(Qt.ItemDataRole.UserRole)
             if filter_kind == "group":
@@ -96,6 +108,11 @@ class GroupList(QListWidget):
         event.ignore()
 
     def dropEvent(self, event: QDropEvent) -> None:
+        if event.source() is self:
+            super().dropEvent(event)
+            if event.isAccepted():
+                self.order_changed.emit()
+            return
         item = self.itemAt(event.position().toPoint())
         if not isinstance(event.source(), ConnectionList) or item is None:
             event.ignore()
@@ -211,6 +228,7 @@ class MainWindow(QMainWindow):
         self.group_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.group_list.customContextMenuRequested.connect(self.show_group_menu)
         self.group_list.connection_dropped.connect(self.move_connection_to_group)
+        self.group_list.order_changed.connect(self.save_group_order)
         self.group_list.setToolTip("Right-click a group to rename or delete it. Drag a connection here to move it.")
         self.group_list.currentRowChanged.connect(self.refresh_connections)
         sidebar_layout.addWidget(self.group_list)
@@ -313,6 +331,7 @@ class MainWindow(QMainWindow):
             self.add_button.setEnabled(False)
             self.new_group_button.setEnabled(False)
             self.group_list.setAcceptDrops(False)
+            self.group_list.setDragEnabled(False)
             QMessageBox.critical(self, "Configuration could not be loaded", f"{error}\n\nEditing is disabled to protect your data. Repair the file and restart.")
         self.refresh_groups()
 
@@ -423,6 +442,18 @@ class MainWindow(QMainWindow):
                 updated_connections.append(connection)
         self.persist_connections(updated_connections)
 
+    def save_group_order(self) -> None:
+        if not self.storage_available:
+            return
+        updated_groups = []
+        for row in range(self.group_list.count()):
+            item = self.group_list.item(row)
+            filter_kind, group = item.data(Qt.ItemDataRole.UserRole)
+            if filter_kind == "group":
+                updated_groups.append(group)
+        if not self.persist_connections(self.connections, updated_groups):
+            self.refresh_groups()
+
     def refresh_groups(self) -> None:
         previous_item = self.group_list.currentItem()
         previous_filter = None
@@ -431,15 +462,19 @@ class MainWindow(QMainWindow):
         self.group_list.blockSignals(True)
         self.group_list.clear()
         filters = [("All connections", ("all", ""))]
-        groups = set(self.groups)
+        groups = list(self.groups)
         for connection in self.connections:
-            groups.add(connection.group)
-        for group in sorted(groups, key=str.casefold):
+            if connection.group not in groups:
+                groups.append(connection.group)
+        for group in groups:
             filters.append((group, ("group", group)))
         selected_row = 0
         for label, filter_value in filters:
             item = QListWidgetItem(label)
             item.setData(Qt.ItemDataRole.UserRole, filter_value)
+            item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsDropEnabled)
+            if filter_value[0] == "all":
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsDragEnabled)
             self.group_list.addItem(item)
             if filter_value == previous_filter:
                 selected_row = self.group_list.count() - 1

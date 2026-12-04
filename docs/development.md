@@ -47,7 +47,7 @@ Use `--compiler "PATH\TO\ISCC.exe"` for a compiler outside its standard location
 
 The installer is written to `dist/installer/`. The standalone application is `dist/SSHManager/SSHManager.exe`; distribute the entire application folder together. Generated files and local compiler tools are ignored by Git. Installers are currently unsigned.
 
-Release notes live in `packaging/release-notes.md`. The optional GitHub Actions workflow builds Windows releases from version tags when Actions are enabled. The installer version and asset names currently use `0.1.0`; update them together before releasing a new version. Repository Actions are currently disabled, so releases are uploaded manually.
+Release notes live in `packaging/release-notes.md`. The optional GitHub Actions workflow builds Windows releases from version tags when Actions are enabled. The installer version and asset names currently use `0.1.1`; update them together before releasing a new version. Repository Actions are currently disabled, so releases are uploaded manually.
 
 ## Screenshots
 

@@ -32,7 +32,7 @@ class ConnectionStore:
             saved_groups = contents.get("groups", [])
             if not isinstance(saved_groups, list):
                 raise ValueError("Invalid group list.")
-            groups = ["Default"]
+            groups = []
             for group in saved_groups:
                 if not isinstance(group, str) or not group.strip():
                     raise ValueError("Invalid group name.")
@@ -40,6 +40,8 @@ class ConnectionStore:
                     group = "Default"
                 if group not in groups:
                     groups.append(group)
+            if "Default" not in groups:
+                groups.insert(0, "Default")
             if contents["version"] != 1:
                 raise ValueError("Unsupported configuration version.")
             connections = []

@@ -76,6 +76,14 @@ def main() -> None:
         assert window.persist_connections(window.connections, many_groups)
         application.processEvents()
         assert window.group_list.verticalScrollBar().maximum() > 0
+        moved_group = window.group_list.takeItem(1)
+        window.group_list.addItem(moved_group)
+        window.group_list.order_changed.emit()
+        assert window.groups[-1] == "Default"
+        reloaded_store = ConnectionStore(store.file_path)
+        reloaded_store.load()
+        assert reloaded_store.groups == window.groups
+        assert window.group_list.item(0).text() == "All connections"
         assert window.persist_connections([])
         assert window.connection_list.count() == 0
         window.close()
