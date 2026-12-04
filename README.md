@@ -68,3 +68,7 @@ Windows opens an OpenSSH console window, macOS uses Terminal, and Linux detects 
 Found a problem or have a suggestion? [Open an issue](https://github.com/adamz01h/vc_sshmanager/issues/new) with your operating system, app version, and steps to reproduce it. You can also use the issue icon inside the app. Remove sensitive connection details from screenshots and logs before sharing them.
 
 For source setup, tests, and installer builds, see the [developer guide](docs/development.md). Project goals and readability standards are documented in [AGENTS.md](AGENTS.md).
+
+## License
+
+Open source under the [MIT License](LICENSE).
