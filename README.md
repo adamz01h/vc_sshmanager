@@ -40,6 +40,8 @@ The platform launch adapters need real-device testing on Windows, macOS, and Lin
 
 ## Windows installer
 
+Download the installer from [GitHub Releases](https://github.com/adamz01h/vc_sshmanager/releases/latest).
+
 Run `dist/installer/SSHManager-Setup-0.1.0-windows-x64.exe` to install for the current user. Python is bundled. Setup creates a Start menu shortcut, offers a desktop shortcut, and includes an uninstaller. Saved connections remain in the user configuration directory when upgrading or uninstalling. Windows OpenSSH Client must be installed separately if it is not already available.
 
 To rebuild on Windows, install the build requirements and Inno Setup 6:
