@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from PySide6.QtWidgets import QApplication
 
-from ssh_manager.interface import MainWindow, STYLE
+from ssh_manager.interface import ConnectionDialog, MainWindow, STYLE
 from ssh_manager.models import Connection
 from ssh_manager.storage import ConnectionStore
 
@@ -41,6 +41,13 @@ def main() -> None:
         application.processEvents()
         if not window.grab().save(str(screenshot_path)):
             raise RuntimeError("Could not save the application screenshot.")
+        editor = ConnectionDialog(window.connections[0], window, window.groups)
+        editor.show()
+        application.processEvents()
+        editor_path = screenshot_path.parent / "connection-editor.png"
+        if not editor.grab().save(str(editor_path)):
+            raise RuntimeError("Could not save the connection editor screenshot.")
+        editor.close()
         window.close()
     print(f"Saved screenshot to {screenshot_path}")
 

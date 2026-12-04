@@ -1,56 +1,68 @@
-# SSH Manager
+﻿# SSH Manager
 
-A personal SSH launcher with a dark desktop interface. Add, edit, delete, search, and group connections. Double-click a connection or select **Connect** to open system SSH in an external terminal.
+**Your servers, one click away.**
 
-![SSH Manager with fictional sample connections](docs/screenshots/ssh-manager.png)
+A desktop SSH launcher for keeping your connections organized. Save server details, arrange them into groups, and open sessions in an external terminal from a clean, local-first interface.
 
-## Run
+[Download for Windows](https://github.com/adamz01h/vc_sshmanager/releases) · [Report an issue](https://github.com/adamz01h/vc_sshmanager/issues/new) · [Developer guide](docs/development.md)
 
-Install Python 3.11 or newer and the system OpenSSH client, then run from this directory:
+![SSH Manager showing grouped sample connections in its dark interface](docs/screenshots/ssh-manager.png)
 
-```powershell
-python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python -m ssh_manager
-```
+## Features
 
-On macOS and Linux, use `.venv/bin/python` instead. With uv installed, `uv venv --python 3.12` and `uv pip install -r requirements.txt` also work.
+- **Manage connections:** add, edit, and remove servers with saved addresses, usernames, ports, and SSH key paths.
+- **Organize your workspace:** create, rename, and delete groups, including empty groups.
+- **Drag and drop:** reorder connections or move them onto a sidebar group.
+- **Find servers quickly:** search by connection name, address, username, or group.
+- **Keep your workflow:** launch system SSH in an external terminal with existing SSH keys and agents.
+- **Stay local:** connection metadata is stored on your device. No account or cloud service is required.
 
-## Connections and authentication
+## Install
 
-Use **New connection** to enter a name, hostname/IP, username, port, group, and optional private key path. Select a connection to edit or delete it. Groups appear in the sidebar. Search includes names, addresses, usernames, and groups.
+### Windows x64
 
-Use **New group** to create a group, including an empty one. Right-click a group to rename or delete it. Deleting a group moves its connections to **Default**, which cannot be renamed or deleted. Drag a connection onto a sidebar group to reassign it, or select its group in the connection editor. The sidebar scrolls when groups exceed the available space.
+1. Open [GitHub Releases](https://github.com/adamz01h/vc_sshmanager/releases) and download the Windows setup `.exe` from the release assets.
+2. Run the installer. It installs for your user account and offers a desktop shortcut.
+3. Open **SSH Manager** from the Start menu.
 
-Drag connections up or down to change their order. The order is saved across restarts. Reordering in a group or search view changes only the visible connections' slots; hidden connections stay in place. New connections appear at the end.
+Python is included in the installer. The **OpenSSH Client** must be available on your system; check by running `ssh -V` in a terminal. If it is missing, install OpenSSH Client through Windows Optional Features.
 
-The app saves metadata under the operating system's user configuration directory. Writes are atomic. An unreadable configuration disables editing so it cannot be accidentally overwritten.
+The installer is currently unsigned. Saved connections are retained when upgrading or uninstalling.
 
-Passwords and key passphrases are prompted for by SSH in the terminal. Existing SSH agents and SSH configuration remain available. Saved passwords, credential-store integration, custom terminal selection, and encrypted export are not implemented in this first version. Private key contents are never copied into the configuration.
+### macOS and Linux
 
-Windows uses an OpenSSH console window. macOS uses Terminal via AppleScript. Linux detects GNOME Terminal, Konsole, Xfce Terminal, or xterm. The external terminal handles server fingerprint verification and authentication errors. A successful launch does not imply a successful SSH connection. Terminal windows may close when SSH exits.
+Source launch support is included for macOS and Linux. Packaged installers are currently available for Windows only; the macOS and Linux launch adapters still need testing on real devices. See [running from source](docs/development.md#run-from-source).
 
-## Verification
+## Get started
 
-```powershell
-python -m unittest discover -s tests -v
-```
+1. Select **New connection** and enter a name, server address, username, and port.
+2. Choose a group and, optionally, an existing private key file.
+3. Save the connection, then double-click it or select **Connect**.
 
-The platform launch adapters need real-device testing on Windows, macOS, and Linux before release.
+SSH opens in an external terminal, where you confirm the server fingerprint and enter any required password or key passphrase.
 
-## Windows installer
+![Connection editor with sample server details, group selection, and private key picker](docs/screenshots/connection-editor.png)
 
-Download the installer from [GitHub Releases](https://github.com/adamz01h/vc_sshmanager/releases/latest).
+*Screenshots use fictional sample connections.*
 
-Run `dist/installer/SSHManager-Setup-0.1.0-windows-x64.exe` to install for the current user. Python is bundled. Setup creates a Start menu shortcut, offers a desktop shortcut, and includes an uninstaller. Saved connections remain in the user configuration directory when upgrading or uninstalling. Windows OpenSSH Client must be installed separately if it is not already available.
+## Organize connections
 
-To rebuild on Windows, install the build requirements and Inno Setup 6:
+Select **New group** to create a group. Right-click a group to rename or delete it. The sidebar scrolls when the group list grows.
 
-```powershell
-uv pip install -r requirements-build.txt
-.venv\Scripts\python packaging\build_windows.py
-```
+Drag a connection onto a group to move it, or change its group through **Edit**. Deleting a group keeps its connections and moves them to **Default**. The Default group is always available and cannot be renamed or deleted.
 
-Use `--compiler "PATH\TO\ISCC.exe"` when the compiler is installed outside its standard location. For the local build tool downloaded during initial setup, use `--compiler "build\tools\inno\ISCC.exe"`.
+Drag connections up or down to change their saved order. In a filtered view, only visible connections change positions; hidden connections stay in place.
 
-Build dependencies are separate from application dependencies. The standalone application folder is `dist/SSHManager`; keep the entire folder together. Generated files and local compiler tools are ignored by Git. The installer is currently unsigned. macOS and Linux packages need their own platform builds and are not provided yet.
+## Authentication and local data
+
+SSH Manager stores connection details and references to key files. Passwords and key passphrases are entered in the terminal; the app does not save them. Private key contents stay in their original files.
+
+Connection metadata is saved as JSON in your operating system's user configuration directory. This file is not encrypted, so treat saved addresses and usernames as private. Writes are atomic, and editing is disabled if the configuration cannot be read to protect existing data.
+
+Windows opens an OpenSSH console window, macOS uses Terminal, and Linux detects GNOME Terminal, Konsole, Xfce Terminal, or xterm. Authentication, server identity checks, and connection errors are handled by SSH in that terminal.
+
+## Support and development
+
+Found a problem or have a suggestion? [Open an issue](https://github.com/adamz01h/vc_sshmanager/issues/new) with your operating system, app version, and steps to reproduce it. You can also use the issue icon inside the app. Remove sensitive connection details from screenshots and logs before sharing them.
+
+For source setup, tests, and installer builds, see the [developer guide](docs/development.md). Project goals and readability standards are documented in [AGENTS.md](AGENTS.md).
