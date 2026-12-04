@@ -12,9 +12,8 @@ class Connection:
     hostname: str
     username: str
     port: int = 22
-    group: str = "Personal"
+    group: str = "Default"
     key_path: str = ""
-    favorite: bool = False
 
     @classmethod
     def create(cls) -> "Connection":

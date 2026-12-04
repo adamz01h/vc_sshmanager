@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from ssh_manager.interface import ConnectionDialog, MainWindow, STYLE
 from ssh_manager.models import Connection
@@ -22,7 +22,7 @@ def main() -> None:
         window.show()
         application.processEvents()
         assert window.connection_list.count() == 0
-        connection = Connection("smoke-id", "Development", "127.0.0.1", "developer", group="Lab", favorite=True)
+        connection = Connection("smoke-id", "Development", "127.0.0.1", "developer", group="Lab")
         assert window.persist_connections([connection])
         assert window.connection_list.count() == 1
         window.connection_list.setCurrentRow(0)
@@ -51,6 +51,31 @@ def main() -> None:
         window.connection_list.insertItem(0, moved_item)
         window.connection_list.order_changed.emit()
         assert store.load() == [connection, second_connection, hidden_connection]
+        with patch("ssh_manager.interface.QInputDialog.getText", return_value=("Empty group", True)):
+            window.create_group()
+        reloaded_store = ConnectionStore(store.file_path)
+        reloaded_store.load()
+        assert "Empty group" in reloaded_store.groups
+        window.move_connection_to_group(connection.identifier, "Empty group")
+        assert store.load()[0].group == "Empty group"
+        with patch("ssh_manager.interface.QInputDialog.getText", return_value=("Renamed group", True)):
+            window.rename_group("Empty group")
+        assert store.load()[0].group == "Renamed group"
+        assert "Empty group" not in window.groups
+        editor = ConnectionDialog(window.connections[0], window, window.groups)
+        editor.group_input.setCurrentText("Default")
+        editor.save_details()
+        assert editor.connection.group == "Default"
+        with patch("ssh_manager.interface.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes):
+            window.delete_group("Renamed group")
+        assert store.load()[0].group == "Default"
+        assert "Renamed group" not in window.groups
+        many_groups = list(window.groups)
+        for number in range(25):
+            many_groups.append(f"Test group {number}")
+        assert window.persist_connections(window.connections, many_groups)
+        application.processEvents()
+        assert window.group_list.verticalScrollBar().maximum() > 0
         assert window.persist_connections([])
         assert window.connection_list.count() == 0
         window.close()

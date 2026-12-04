@@ -1,12 +1,15 @@
 """Desktop interface for managing personal SSH connections."""
 
 from dataclasses import replace
+from html import escape
+from pathlib import Path
 import subprocess
+from urllib.parse import urlencode
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QDropEvent
+from PySide6.QtCore import QMimeData, QPoint, Qt, Signal
+from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QFileDialog,
+    QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QInputDialog, QMenu,
     QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QSpinBox,
     QVBoxLayout, QWidget,
@@ -37,7 +40,6 @@ QListWidget::item { background: #1b2438; border: 1px solid transparent; border-r
 QListWidget::item:selected { background: #233957; color: #ffffff; border: 1px solid #66aaff; }
 QListWidget::item:hover { background: #26344d; }
 QDialog { background: #101522; }
-QCheckBox { padding: 8px 0; }
 """
 
 
@@ -57,9 +59,60 @@ class ConnectionList(QListWidget):
         if event.isAccepted():
             self.order_changed.emit()
 
+    def mimeData(self, items: list[QListWidgetItem]) -> QMimeData:
+        mime_data = super().mimeData(items)
+        if items:
+            identifier = items[0].data(Qt.ItemDataRole.UserRole)
+            mime_data.setData("application/x-ssh-connection", identifier.encode("utf-8"))
+        return mime_data
+
+
+class GroupList(QListWidget):
+    connection_dropped = Signal(str, str)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setAcceptDrops(True)
+        self.setAutoScroll(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.setMinimumHeight(80)
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+        if isinstance(event.source(), ConnectionList):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event: QDragMoveEvent) -> None:
+        item = self.itemAt(event.position().toPoint())
+        if isinstance(event.source(), ConnectionList) and item is not None:
+            filter_kind, group = item.data(Qt.ItemDataRole.UserRole)
+            if filter_kind == "group":
+                super().dragMoveEvent(event)
+                event.setDropAction(Qt.DropAction.CopyAction)
+                event.accept()
+                return
+        event.ignore()
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        item = self.itemAt(event.position().toPoint())
+        if not isinstance(event.source(), ConnectionList) or item is None:
+            event.ignore()
+            return
+        filter_kind, group = item.data(Qt.ItemDataRole.UserRole)
+        if filter_kind != "group":
+            event.ignore()
+            return
+        identifier = bytes(event.mimeData().data("application/x-ssh-connection")).decode("utf-8")
+        # Copy action prevents Qt from deleting the source row after reassignment.
+        event.setDropAction(Qt.DropAction.CopyAction)
+        event.accept()
+        self.connection_dropped.emit(identifier, group)
+
 
 class ConnectionDialog(QDialog):
-    def __init__(self, connection: Connection, parent: QWidget) -> None:
+    def __init__(self, connection: Connection, parent: QWidget, groups: list[str] | None = None) -> None:
         super().__init__(parent)
         self.connection = connection
         self.setWindowTitle("Connection details")
@@ -77,7 +130,9 @@ class ConnectionDialog(QDialog):
         self.port_input = QSpinBox()
         self.port_input.setRange(1, 65535)
         self.port_input.setValue(connection.port)
-        self.group_input = QLineEdit(connection.group)
+        self.group_input = QComboBox()
+        self.group_input.addItems(groups or [connection.group])
+        self.group_input.setCurrentText(connection.group)
         self.key_input = QLineEdit(connection.key_path)
         self.key_input.setPlaceholderText("Optional — use a key file or your SSH agent")
         key_layout = QHBoxLayout()
@@ -85,15 +140,12 @@ class ConnectionDialog(QDialog):
         browse_button = QPushButton("Browse…")
         browse_button.clicked.connect(self.browse_key)
         key_layout.addWidget(browse_button)
-        self.favorite_input = QCheckBox("Show in favorites")
-        self.favorite_input.setChecked(connection.favorite)
         form.addRow("Name", self.name_input)
         form.addRow("Address", self.hostname_input)
         form.addRow("Username", self.username_input)
         form.addRow("Port", self.port_input)
         form.addRow("Group", self.group_input)
         form.addRow("Private key", key_layout)
-        form.addRow("", self.favorite_input)
         layout.addLayout(form)
         note = QLabel("Passwords and key passphrases are entered in the external terminal.\nPrivate keys remain in their original files.")
         note.setObjectName("subtitle")
@@ -116,9 +168,8 @@ class ConnectionDialog(QDialog):
             hostname=self.hostname_input.text().strip(),
             username=self.username_input.text().strip(),
             port=self.port_input.value(),
-            group=self.group_input.text().strip() or "Personal",
+            group=self.group_input.currentText(),
             key_path=self.key_input.text().strip(),
-            favorite=self.favorite_input.isChecked(),
         )
         try:
             updated_connection.validate()
@@ -134,6 +185,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.store = ConnectionStore()
         self.connections = []
+        self.groups = ["Default"]
         self.storage_available = True
         self.setWindowTitle("SSH Manager")
         self.resize(1100, 740)
@@ -148,16 +200,61 @@ class MainWindow(QMainWindow):
         sidebar.setFixedWidth(215)
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(18, 22, 18, 18)
-        brand = QLabel("SSH / MANAGER")
+        brand = QLabel("SSH MANAGER")
         brand.setObjectName("brand")
         sidebar_layout.addWidget(brand)
         sidebar_layout.addSpacing(24)
-        self.group_list = QListWidget()
+        self.new_group_button = QPushButton("+  New group")
+        self.new_group_button.clicked.connect(self.create_group)
+        sidebar_layout.addWidget(self.new_group_button)
+        self.group_list = GroupList()
+        self.group_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.group_list.customContextMenuRequested.connect(self.show_group_menu)
+        self.group_list.connection_dropped.connect(self.move_connection_to_group)
+        self.group_list.setToolTip("Right-click a group to rename or delete it. Drag a connection here to move it.")
         self.group_list.currentRowChanged.connect(self.refresh_connections)
         sidebar_layout.addWidget(self.group_list)
-        local_label = QLabel("PERSONAL WORKSPACE\nStored on this device")
-        local_label.setObjectName("workspace")
-        sidebar_layout.addWidget(local_label)
+        github_icon_path = (Path(__file__).parent / "assets" / "github.svg").as_posix()
+        credit_label = QLabel(
+            '<a href="https://github.com/adamz01h/vc_sshmanager" '
+            'style="color: #ffffff; text-decoration: none;">'
+            f'<img src="{github_icon_path}" width="18" height="18" alt="GitHub" />'
+            '</a>'
+        )
+        credit_label.setObjectName("workspace")
+        credit_label.setTextFormat(Qt.TextFormat.RichText)
+        credit_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        credit_label.setOpenExternalLinks(True)
+        credit_label.setToolTip("View SSH Manager on GitHub")
+        footer_layout = QHBoxLayout()
+        footer_layout.addWidget(credit_label)
+
+        issue_body = (
+            "## Summary\nDescribe the problem or request.\n\n"
+            "## Steps to reproduce\n1. \n2. \n3. \n\n"
+            "## Expected behavior\nWhat should happen?\n\n"
+            "## Actual behavior\nWhat happened instead?\n\n"
+            "## Environment\n- Operating system and version:\n- App version:\n\n"
+            "## Additional details\nAdd screenshots or error messages if helpful.\n"
+            "Remove passwords, private keys, and sensitive connection details before submitting.\n"
+        )
+        issue_parameters = urlencode({"title": "", "body": issue_body})
+        issue_url = "https://github.com/adamz01h/vc_sshmanager/issues/new?" + issue_parameters
+        issue_icon_path = (Path(__file__).parent / "assets" / "issue.svg").as_posix()
+        issue_label = QLabel(
+            f'<a href="{escape(issue_url, quote=True)}">'
+            f'<img src="{issue_icon_path}" width="18" height="18" alt="Open an issue" />'
+            '</a>'
+        )
+        issue_label.setObjectName("workspace")
+        issue_label.setTextFormat(Qt.TextFormat.RichText)
+        issue_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        issue_label.setOpenExternalLinks(True)
+        issue_label.setToolTip("Open an issue on GitHub")
+        issue_label.setAccessibleName("Open an issue on GitHub")
+        footer_layout.addWidget(issue_label)
+        footer_layout.addStretch()
+        sidebar_layout.addLayout(footer_layout)
         root_layout.addWidget(sidebar)
         content_layout = QVBoxLayout()
         content_layout.setSpacing(16)
@@ -209,13 +306,15 @@ class MainWindow(QMainWindow):
         root_layout.addLayout(content_layout, 1)
         try:
             self.connections = self.store.load()
+            self.groups = list(self.store.groups)
         except (OSError, ValueError) as error:
             self.storage_available = False
             self.connection_list.setDragDropMode(QAbstractItemView.DragDropMode.NoDragDrop)
             self.add_button.setEnabled(False)
+            self.new_group_button.setEnabled(False)
+            self.group_list.setAcceptDrops(False)
             QMessageBox.critical(self, "Configuration could not be loaded", f"{error}\n\nEditing is disabled to protect your data. Repair the file and restart.")
         self.refresh_groups()
-        self.statusBar().showMessage(f"Local storage: {self.store.file_path}")
 
     def selected_connection(self) -> Connection | None:
         item = self.connection_list.currentItem()
@@ -227,6 +326,103 @@ class MainWindow(QMainWindow):
                 return connection
         return None
 
+    def request_group_name(self, title: str, current_name: str = "") -> str | None:
+        name, accepted = QInputDialog.getText(self, title, "Group name:", text=current_name)
+        if not accepted:
+            return None
+        name = name.strip()
+        if not name:
+            QMessageBox.warning(self, title, "Enter a group name.")
+            return None
+        for existing_name in self.groups:
+            if existing_name != current_name and existing_name.casefold() == name.casefold():
+                QMessageBox.warning(self, title, "A group with that name already exists.")
+                return None
+        return name
+
+    def create_group(self) -> None:
+        if not self.storage_available:
+            return
+        name = self.request_group_name("Create group")
+        if name is None:
+            return
+        updated_groups = list(self.groups)
+        updated_groups.append(name)
+        self.persist_connections(self.connections, updated_groups)
+
+    def show_group_menu(self, position: QPoint) -> None:
+        if not self.storage_available:
+            return
+        item = self.group_list.itemAt(position)
+        if item is None:
+            return
+        filter_kind, group = item.data(Qt.ItemDataRole.UserRole)
+        if filter_kind != "group":
+            return
+        menu = QMenu(self)
+        rename_action = menu.addAction("Rename group…")
+        delete_action = menu.addAction("Delete group…")
+        rename_action.setEnabled(group != "Default")
+        delete_action.setEnabled(group != "Default")
+        selected_action = menu.exec(self.group_list.viewport().mapToGlobal(position))
+        if selected_action == rename_action:
+            self.rename_group(group)
+        elif selected_action == delete_action:
+            self.delete_group(group)
+
+    def rename_group(self, group: str) -> None:
+        if not self.storage_available or group == "Default":
+            return
+        name = self.request_group_name("Rename group", group)
+        if name is None or name == group:
+            return
+        updated_groups = []
+        for existing_group in self.groups:
+            if existing_group == group:
+                updated_groups.append(name)
+            else:
+                updated_groups.append(existing_group)
+        updated_connections = []
+        for connection in self.connections:
+            if connection.group == group:
+                updated_connections.append(replace(connection, group=name))
+            else:
+                updated_connections.append(connection)
+        self.persist_connections(updated_connections, updated_groups)
+
+    def delete_group(self, group: str) -> None:
+        if not self.storage_available or group == "Default":
+            return
+        answer = QMessageBox.question(
+            self, "Delete group?", f'Delete "{group}"? Its connections will move to Default.',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        updated_groups = []
+        for existing_group in self.groups:
+            if existing_group != group:
+                updated_groups.append(existing_group)
+        updated_connections = []
+        for connection in self.connections:
+            if connection.group == group:
+                updated_connections.append(replace(connection, group="Default"))
+            else:
+                updated_connections.append(connection)
+        self.persist_connections(updated_connections, updated_groups)
+
+    def move_connection_to_group(self, identifier: str, group: str) -> None:
+        if not self.storage_available or group not in self.groups:
+            return
+        updated_connections = []
+        for connection in self.connections:
+            if connection.identifier == identifier:
+                updated_connections.append(replace(connection, group=group))
+            else:
+                updated_connections.append(connection)
+        self.persist_connections(updated_connections)
+
     def refresh_groups(self) -> None:
         previous_item = self.group_list.currentItem()
         previous_filter = None
@@ -234,8 +430,8 @@ class MainWindow(QMainWindow):
             previous_filter = previous_item.data(Qt.ItemDataRole.UserRole)
         self.group_list.blockSignals(True)
         self.group_list.clear()
-        filters = [("All connections", ("all", "")), ("★  Favorites", ("favorites", ""))]
-        groups = set()
+        filters = [("All connections", ("all", ""))]
+        groups = set(self.groups)
         for connection in self.connections:
             groups.add(connection.group)
         for group in sorted(groups, key=str.casefold):
@@ -260,20 +456,15 @@ class MainWindow(QMainWindow):
             filter_kind, filter_group = current_group.data(Qt.ItemDataRole.UserRole)
         search_text = self.search_input.text().casefold().strip()
         for connection in self.connections:
-            if filter_kind == "favorites" and not connection.favorite:
-                continue
             if filter_kind == "group" and connection.group != filter_group:
                 continue
             searchable_text = " ".join([connection.name, connection.hostname, connection.username, connection.group]).casefold()
             if search_text not in searchable_text:
                 continue
-            favorite_marker = ""
-            if connection.favorite:
-                favorite_marker = "★  "
             authentication_label = "SSH agent / password"
             if connection.key_path:
                 authentication_label = "Private key"
-            item = QListWidgetItem(f"{favorite_marker}{connection.name}\n{connection.username}@{connection.hostname}:{connection.port}    •    {connection.group}    •    {authentication_label}")
+            item = QListWidgetItem(f"{connection.name}\n{connection.username}@{connection.hostname}:{connection.port}    •    {connection.group}    •    {authentication_label}")
             item.setData(Qt.ItemDataRole.UserRole, connection.identifier)
             self.connection_list.addItem(item)
             if previous_connection is not None and previous_connection.identifier == connection.identifier:
@@ -321,18 +512,25 @@ class MainWindow(QMainWindow):
         if not self.persist_connections(updated_connections):
             self.refresh_connections()
 
-    def persist_connections(self, updated_connections: list[Connection]) -> bool:
+    def persist_connections(self, updated_connections: list[Connection], groups: list[str] | None = None) -> bool:
         try:
-            self.store.save(updated_connections)
+            self.store.save(updated_connections, groups)
         except OSError as error:
             QMessageBox.critical(self, "Could not save connections", str(error))
             return False
         self.connections = updated_connections
+        self.groups = list(self.store.groups)
         self.refresh_groups()
         return True
 
     def add_connection(self) -> None:
-        dialog = ConnectionDialog(Connection.create(), self)
+        connection = Connection.create()
+        current_item = self.group_list.currentItem()
+        if current_item is not None:
+            filter_kind, group = current_item.data(Qt.ItemDataRole.UserRole)
+            if filter_kind == "group":
+                connection.group = group
+        dialog = ConnectionDialog(connection, self, self.groups)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.persist_connections([*self.connections, dialog.connection])
 
@@ -340,7 +538,7 @@ class MainWindow(QMainWindow):
         connection = self.selected_connection()
         if connection is None:
             return
-        dialog = ConnectionDialog(connection, self)
+        dialog = ConnectionDialog(connection, self, self.groups)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         updated_connections = []
