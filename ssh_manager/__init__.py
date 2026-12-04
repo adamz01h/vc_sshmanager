@@ -1,0 +1,1 @@
+"""Personal desktop SSH launcher."""
