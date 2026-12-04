@@ -3,7 +3,8 @@
 from dataclasses import replace
 import subprocess
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QDropEvent
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QFileDialog,
     QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
@@ -21,21 +22,40 @@ QWidget { background: #101522; color: #e5eaf5; font-family: 'Segoe UI'; font-siz
 QMainWindow { background: #101522; }
 QLabel#title { font-size: 28px; font-weight: 700; }
 QLabel#subtitle { color: #97a5bf; }
+QLabel#workspace, QLabel#brand { color: #ffffff; background: transparent; }
 QFrame#sidebar { background: #151c2d; border-radius: 14px; }
 QLineEdit, QSpinBox { background: #1b2438; border: 1px solid #34415c; border-radius: 7px; padding: 10px; selection-background-color: #345e9e; }
 QLineEdit:focus, QSpinBox:focus { border: 1px solid #66aaff; }
-QPushButton { background: #26344d; border: 1px solid #364765; border-radius: 7px; padding: 10px 16px; }
+QPushButton { background: #26344d; color: #e5eaf5; border: 1px solid #364765; border-radius: 7px; padding: 10px 16px; }
 QPushButton:hover { background: #344969; }
 QPushButton:disabled { color: #65718a; background: #1a2233; }
 QPushButton#primary { background: #3478e5; border-color: #3478e5; color: white; font-weight: 600; }
 QPushButton#primary:hover { background: #478bf7; }
-QListWidget { background: transparent; border: none; outline: none; }
+QPushButton#primary:disabled { color: #65718a; background: #1a2233; border-color: #364765; }
+QListWidget { background: transparent; color: #e5eaf5; selection-color: #ffffff; selection-background-color: #233957; border: none; outline: none; }
 QListWidget::item { background: #1b2438; border: 1px solid transparent; border-radius: 10px; padding: 18px; margin-bottom: 9px; }
-QListWidget::item:selected { background: #233957; border: 1px solid #66aaff; }
+QListWidget::item:selected { background: #233957; color: #ffffff; border: 1px solid #66aaff; }
 QListWidget::item:hover { background: #26344d; }
 QDialog { background: #101522; }
 QCheckBox { padding: 8px 0; }
 """
+
+
+class ConnectionList(QListWidget):
+    order_changed = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.setDropIndicatorShown(True)
+        self.setToolTip("Drag connections up or down to change their saved order.")
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        super().dropEvent(event)
+        # Persist only after Qt finishes moving rows, so rebuilding the view is safe.
+        if event.isAccepted():
+            self.order_changed.emit()
 
 
 class ConnectionDialog(QDialog):
@@ -129,13 +149,14 @@ class MainWindow(QMainWindow):
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(18, 22, 18, 18)
         brand = QLabel("SSH / MANAGER")
+        brand.setObjectName("brand")
         sidebar_layout.addWidget(brand)
         sidebar_layout.addSpacing(24)
         self.group_list = QListWidget()
         self.group_list.currentRowChanged.connect(self.refresh_connections)
         sidebar_layout.addWidget(self.group_list)
         local_label = QLabel("PERSONAL WORKSPACE\nStored on this device")
-        local_label.setObjectName("subtitle")
+        local_label.setObjectName("workspace")
         sidebar_layout.addWidget(local_label)
         root_layout.addWidget(sidebar)
         content_layout = QVBoxLayout()
@@ -160,10 +181,11 @@ class MainWindow(QMainWindow):
         self.search_input.setClearButtonEnabled(True)
         self.search_input.textChanged.connect(self.refresh_connections)
         content_layout.addWidget(self.search_input)
-        self.connection_list = QListWidget()
+        self.connection_list = ConnectionList()
         self.connection_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.connection_list.itemSelectionChanged.connect(self.update_actions)
         self.connection_list.itemDoubleClicked.connect(self.connect_selected)
+        self.connection_list.order_changed.connect(self.save_connection_order)
         content_layout.addWidget(self.connection_list)
         self.empty_label = QLabel("No connections yet. Add your first server to get started.")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -189,6 +211,7 @@ class MainWindow(QMainWindow):
             self.connections = self.store.load()
         except (OSError, ValueError) as error:
             self.storage_available = False
+            self.connection_list.setDragDropMode(QAbstractItemView.DragDropMode.NoDragDrop)
             self.add_button.setEnabled(False)
             QMessageBox.critical(self, "Configuration could not be loaded", f"{error}\n\nEditing is disabled to protect your data. Repair the file and restart.")
         self.refresh_groups()
@@ -236,7 +259,7 @@ class MainWindow(QMainWindow):
         if current_group is not None:
             filter_kind, filter_group = current_group.data(Qt.ItemDataRole.UserRole)
         search_text = self.search_input.text().casefold().strip()
-        for connection in sorted(self.connections, key=lambda saved_connection: saved_connection.name.casefold()):
+        for connection in self.connections:
             if filter_kind == "favorites" and not connection.favorite:
                 continue
             if filter_kind == "group" and connection.group != filter_group:
@@ -269,6 +292,34 @@ class MainWindow(QMainWindow):
         self.connect_button.setEnabled(has_selection)
         self.edit_button.setEnabled(has_selection and self.storage_available)
         self.delete_button.setEnabled(has_selection and self.storage_available)
+
+    def save_connection_order(self) -> None:
+        if not self.storage_available:
+            return
+        connections_by_identifier = {}
+        for connection in self.connections:
+            connections_by_identifier[connection.identifier] = connection
+
+        visible_connections = []
+        visible_identifiers = set()
+        for row in range(self.connection_list.count()):
+            item = self.connection_list.item(row)
+            identifier = item.data(Qt.ItemDataRole.UserRole)
+            visible_connections.append(connections_by_identifier[identifier])
+            visible_identifiers.add(identifier)
+
+        # Replace only visible slots; hidden connections retain their positions.
+        updated_connections = []
+        visible_position = 0
+        for connection in self.connections:
+            if connection.identifier in visible_identifiers:
+                updated_connections.append(visible_connections[visible_position])
+                visible_position += 1
+            else:
+                updated_connections.append(connection)
+
+        if not self.persist_connections(updated_connections):
+            self.refresh_connections()
 
     def persist_connections(self, updated_connections: list[Connection]) -> bool:
         try:

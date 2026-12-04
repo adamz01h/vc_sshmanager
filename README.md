@@ -18,6 +18,8 @@ On macOS and Linux, use `.venv/bin/python` instead. With uv installed, `uv venv 
 
 Use **New connection** to enter a name, hostname/IP, username, port, group, and optional private key path. Select a connection to edit or delete it. Favorites and groups appear in the sidebar. Search includes names, addresses, usernames, and groups.
 
+Drag connections up or down to change their order. The order is saved across restarts. Reordering in a group, favorites, or search view changes only the visible connections' slots; hidden connections stay in place. New connections appear at the end.
+
 The app saves metadata under the operating system's user configuration directory; the exact path appears in the status bar. Writes are atomic. An unreadable configuration disables editing so it cannot be accidentally overwritten.
 
 Passwords and key passphrases are prompted for by SSH in the terminal. Existing SSH agents and SSH configuration remain available. Saved passwords, credential-store integration, custom terminal selection, encrypted export, and packaged installers are not implemented in this first version. Private key contents are never copied into the configuration.
